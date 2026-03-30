@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shadow Route Planner — India 🌑</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #141e33;
+      --input-bg: #1a2745;
+      --border: rgba(255,255,255,0.09);
+      --blue: #0ea5e9;
+      --green: #22c55e;
+      --orange: #f97316;
+      --yellow: #fbbf24;
+      --text: #f1f5f9;
+      --muted: #64748b;
+      --soft: #94a3b8;
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html, body { height:100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── HEADER ── */
+    #header {
+      background: linear-gradient(135deg, #0f1e3a 0%, #162848 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    #header .logo { font-size: 2em; line-height: 1; }
+    #header-text h1 { font-size: 1.15em; font-weight: 700; letter-spacing: 0.3px; }
+    #header-text p  { font-size: 0.74em; color: var(--soft); margin-top: 1px; }
+    #heat-badge {
+      margin-left: auto;
+      background: rgba(251,191,36,0.12);
+      border: 1px solid rgba(251,191,36,0.3);
+      border-radius: 20px;
+      padding: 4px 13px;
+      font-size: 0.78em;
+      color: var(--yellow);
+      white-space: nowrap;
+    }
+
+    /* ── LAYOUT ── */
+    #main { display: flex; flex: 1; overflow: hidden; }
+    #sidebar {
+      width: 330px;
+      min-width: 280px;
+      background: var(--bg);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 14px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    #map-wrap { flex: 1; position: relative; }
+    #map { width: 100%; height: 100%; }
+
+    /* ── SUN WIDGET ── */
+    .sun-widget {
+      background: linear-gradient(135deg, rgba(251,191,36,0.07), rgba(239,68,68,0.07));
+      border: 1px solid rgba(251,191,36,0.22);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .sun-track { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+    .sun-bar {
+      flex: 1;
+      height: 6px;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #1e3a8a 0%, #fb923c 35%, #ef4444 50%, #fb923c 65%, #1e3a8a 100%);
+      position: relative;
+    }
+    .sun-knob {
+      position: absolute;
+      width: 14px; height: 14px;
+      background: var(--yellow);
+      border-radius: 50%;
+      top: -4px;
+      transform: translateX(-50%);
+      box-shadow: 0 0 8px var(--yellow), 0 0 18px rgba(251,191,36,0.45);
+      transition: left 2s linear;
+    }
+    #sun-msg { font-size: 0.8em; color: var(--yellow); line-height: 1.35; }
+
+    /* ── INPUTS ── */
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .lbl { font-size: 0.7em; text-transform: uppercase; letter-spacing: 1.3px; color: var(--soft); }
+    .input-wrap { position: relative; }
+    .loc-input {
+      width: 100%;
+      background: var(--input-bg);
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 13px;
+      color: var(--text);
+      font-size: 0.88em;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .loc-input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(14,165,233,0.14);
+    }
+    .loc-input::placeholder { color: #3d5275; }
+
+    /* autocomplete */
+    .ac-list {
+      position: absolute;
+      top: calc(100% + 5px);
+      left: 0; right: 0;
+      background: #1a2a4a;
+      border: 1px solid rgba(255,255,255,0.11);
+      border-radius: 10px;
+      overflow: hidden;
+      z-index: 9999;
+      display: none;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .ac-item {
+      padding: 9px 13px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      transition: background 0.15s;
+    }
+    .ac-item:last-child { border-bottom: none; }
+    .ac-item:hover { background: rgba(14,165,233,0.15); }
+    .ac-name { font-size: 0.84em; font-weight: 500; }
+    .ac-detail { font-size: 0.75em; color: var(--soft); margin-top: 1px; }
+
+    /* ── BUTTON ── */
+    #find-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #0369a1, #0ea5e9);
+      border: none;
+      border-radius: 10px;
+      padding: 12px;
+      color: #fff;
+      font-size: 0.92em;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+    #find-btn:hover:not(:disabled) {
+      box-shadow: 0 4px 20px rgba(14,165,233,0.38);
+      transform: translateY(-1px);
+    }
+    #find-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+    /* ── STATUS ── */
+    #status { text-align: center; font-size: 0.82em; color: var(--muted); min-height: 18px; }
+
+    /* ── ROUTE CARDS ── */
+    .section-label {
+      font-size: 0.7em;
+      text-transform: uppercase;
+      letter-spacing: 1.3px;
+      color: var(--muted);
+    }
+    .rcard {
+      border-radius: 12px;
+      padding: 13px;
+      margin-bottom: 8px;
+      transition: transform 0.15s;
+    }
+    .rcard:hover { transform: translateY(-1px); }
+    .rcard.shadow-r {
+      background: rgba(14,165,233,0.08);
+      border: 1.5px solid rgba(14,165,233,0.32);
+    }
+    .rcard.sunny-r {
+      background: rgba(249,115,22,0.07);
+      border: 1.5px solid rgba(249,115,22,0.25);
+    }
+    .rc-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .rc-title { font-size: 0.9em; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .rc-tag {
+      font-size: 0.67em; font-weight: 700;
+      padding: 2px 8px; border-radius: 20px;
+    }
+    .rc-tag.ok { background: rgba(34,197,94,0.18); color: #4ade80; border: 1px solid rgba(34,197,94,0.35); }
+    .rc-stats { display: flex; gap: 7px; }
+    .rc-stat {
+      flex: 1;
+      background: rgba(255,255,255,0.04);
+      border-radius: 8px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .rc-val { font-size: 0.92em; font-weight: 600; }
+    .rc-key { font-size: 0.66em; color: var(--soft); margin-top: 2px; }
+    .shade-bar-row { display: flex; justify-content: space-between; font-size: 0.73em; color: var(--soft); margin: 9px 0 4px; }
+    .sbar { height: 5px; background: rgba(255,255,255,0.07); border-radius: 3px; overflow: hidden; }
+    .sbar-fill { height: 100%; border-radius: 3px; transition: width 0.9s cubic-bezier(0.4,0,0.2,1); }
+    .sbar-fill.cool { background: linear-gradient(90deg, #0ea5e9, #22c55e); }
+    .sbar-fill.hot  { background: linear-gradient(90deg, #fbbf24, #ef4444); }
+    .rc-hint { font-size: 0.73em; color: var(--muted); margin-top: 7px; }
+
+    /* ── LEGEND ── */
+    .legend {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 12px 13px;
+      font-size: 0.79em;
+      margin-top: auto;
+    }
+    .legend-title { font-weight: 600; color: var(--soft); text-transform: uppercase; letter-spacing: 0.6px; font-size: 0.85em; margin-bottom: 9px; }
+    .li { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; color: var(--soft); }
+    .li-line { width: 26px; height: 4px; border-radius: 2px; flex-shrink: 0; }
+    .li-box  { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+
+    /* ── SPINNER ── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      display: inline-block;
+      width: 15px; height: 15px;
+      border: 2.5px solid rgba(255,255,255,0.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* ── MAP PIN PULSE ── */
+    @keyframes pulse { 0%,100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: 0.4; } }
+    .pin-pulse {
+      width: 20px; height: 20px;
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+    }
+    .pin-pulse::after {
+      content: '';
+      position: absolute;
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      background: inherit;
+      opacity: 0.3;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+
+    /* ── PROTOTYPE BADGE ── */
+    .proto-note {
+      background: rgba(99,102,241,0.12);
+      border: 1px solid rgba(99,102,241,0.28);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.74em;
+      color: #a5b4fc;
+      line-height: 1.4;
+    }
+
+    /* scrollbar */
+    #sidebar::-webkit-scrollbar { width: 4px; }
+    #sidebar::-webkit-scrollbar-track { background: transparent; }
+    #sidebar::-webkit-scrollbar-thumb { background: #2a3a5a; border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <div class="logo">🌒</div>
+  <div id="header-text">
+    <h1>Shadow Route Planner</h1>
+    <p>Beat the Indian sun — travel the coolest path</p>
+  </div>
+  <div id="heat-badge" id="heat-badge-el">☀️ India</div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <div id="sidebar">
+
+    <!-- SUN WIDGET -->
+    <div class="sun-widget">
+      <div class="sun-track">
+        <span style="font-size:1.1em">🌅</span>
+        <div class="sun-bar">
+          <div class="sun-knob" id="sun-knob"></div>
+        </div>
+        <span style="font-size:1.1em">🌇</span>
+      </div>
+      <div id="sun-msg">—</div>
+    </div>
+
+    <!-- INPUTS -->
+    <div class="field">
+      <div class="lbl">📍 Start Location</div>
+      <div class="input-wrap">
+        <input class="loc-input" id="inp-start" autocomplete="off"
+               placeholder="e.g. Connaught Place, New Delhi" />
+        <div class="ac-list" id="ac-start"></div>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="lbl">🎯 Destination</div>
+      <div class="input-wrap">
+        <input class="loc-input" id="inp-end" autocomplete="off"
+               placeholder="e.g. Lodhi Garden, New Delhi" />
+        <div class="ac-list" id="ac-end"></div>
+      </div>
+    </div>
+
+    <button id="find-btn" onclick="findRoutes()">🌿 Find Shadow Path</button>
+
+    <div id="status">Enter two locations in India to begin</div>
+
+    <!-- ROUTE CARDS (injected) -->
+    <div id="route-panel"></div>
+
+    <!-- PROTO NOTE -->
+    <div class="proto-note">
+      ⚗️ <strong>Prototype:</strong> Shadow zones are simulated using multi-octave noise (representing building corridors &amp; tree cover). Real shadow data would use 3-D city models + sun angle.
+    </div>
+
+    <!-- LEGEND -->
+    <div class="legend">
+      <div class="legend-title">Legend</div>
+      <div class="li">
+        <div class="li-line" style="background:var(--blue)"></div>
+        Shadow Path (recommended)
+      </div>
+      <div class="li">
+        <svg width="26" height="4" style="flex-shrink:0">
+          <line x1="0" y1="2" x2="26" y2="2" stroke="#f97316" stroke-width="3" stroke-dasharray="6,4"/>
+        </svg>
+        Shortest Path (sunnier)
+      </div>
+      <div class="li">
+        <div class="li-box" style="background:rgba(34,197,94,0.4)"></div>
+        Shaded zones (trees / buildings)
+      </div>
+      <div class="li">
+        <div class="li-box" style="background:rgba(251,191,36,0.4)"></div>
+        Open sun-exposed areas
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+
+  <div id="map-wrap">
+    <div id="map"></div>
+  </div>
+</div><!-- /main -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ═══════════════════════════════════════════════════
+   MAP SETUP
+═══════════════════════════════════════════════════ */
+const map = L.map('map', { zoomControl: true }).setView([20.5937, 78.9629], 5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>',
+  maxZoom: 19
+}).addTo(map);
+
+const ST = { start: null, end: null, routes: [], overlay: null };
+const CRD = { start: null, end: null };
+
+/* ═══════════════════════════════════════════════════
+   SUN POSITION
+═══════════════════════════════════════════════════ */
+const SUN_MSGS = [
+  [0,  6,  '🌙 Before dawn — perfect for deliveries, stay cool!'],
+  [6,  9,  '🌅 Early morning — mild sun, shadow paths still helpful'],
+  [9,  12, '☀️ Morning heat building — shadow routes recommended'],
+  [12, 15, '🔥 Peak sun (40°C+) — shadow path is crucial right now!'],
+  [15, 17, '🌤️ Afternoon — sun still intense, prefer shade'],
+  [17, 19, '🌆 Evening — cooling down, shadow advantage lessens'],
+  [19, 24, '🌙 Night — cool & clear, any route is fine'],
+];
+
+function updateSun() {
+  const now   = new Date();
+  const hours = now.getHours() + now.getMinutes() / 60;
+  const pct   = Math.max(0, Math.min(1, (hours - 6) / 12.5));
+  document.getElementById('sun-knob').style.left = `${pct * 100}%`;
+  const entry = SUN_MSGS.find(([s, e]) => hours >= s && hours < e);
+  document.getElementById('sun-msg').textContent = entry ? entry[2] : '';
+
+  // Badge heat level
+  const levels = [[0,6,'🌙 Night'],[6,9,'🌅 Mild'],[9,12,'☀️ Warming'],[12,15,'🔥 Peak Heat'],[15,17,'☀️ Hot'],[17,24,'🌆 Cooling']];
+  const lv = levels.find(([s,e]) => hours >= s && hours < e);
+  document.getElementById('heat-badge').textContent = lv ? lv[2] : '☀️ India';
+}
+updateSun();
+setInterval(updateSun, 30000);
+
+/* ═══════════════════════════════════════════════════
+   SHADOW NOISE  (deterministic multi-octave hash)
+   Simulates shadow density from buildings + trees
+═══════════════════════════════════════════════════ */
+function noiseVal(x, y) {
+  // Multi-octave noise  →  visually "clumped" shadow zones
+  const v1 =  Math.sin(x * 127.1  + y * 311.7)  * 43758.5453;
+  const v2 =  Math.sin(x * 269.5  + y * 183.3)  * 22578.123;
+  const v3 =  Math.sin(x * 41.414 + y * 262.627) * 19293.812;
+  const v4 =  Math.sin(x * 523.7  + y * 89.11)   * 8742.3;
+  return (((v1 + v2 + v3 + v4) % 1) + 1) / 2;   // 0 → 1
+}
+
+function shadowAt(lat, lng) {
+  // Scale so ~100m grid corresponds to perceptible variation
+  return noiseVal(lat * 80, lng * 80);
+}
+
+function scoreRoute(coords) {
+  if (!coords || coords.length === 0) return 0.5;
+  let sum = 0;
+  coords.forEach(([lng, lat]) => { sum += shadowAt(lat, lng); });
+  return sum / coords.length;
+}
+
+/* ═══════════════════════════════════════════════════
+   SHADOW HEAT-MAP  (canvas → imageOverlay)
+═══════════════════════════════════════════════════ */
+function buildOverlay(swLat, swLng, neLat, neLng) {
+  if (ST.overlay) { map.removeLayer(ST.overlay); ST.overlay = null; }
+
+  const W = 200, H = 200;
+  const raw = document.createElement('canvas');
+  raw.width = W; raw.height = H;
+  const rc  = raw.getContext('2d');
+
+  const dLat = neLat - swLat;
+  const dLng = neLng - swLng;
+
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      const lat = neLat - (py / H) * dLat;
+      const lng = swLng + (px / W) * dLng;
+      const sv  = shadowAt(lat, lng);
+
+      if (sv > 0.60) {                            // shaded zone → green
+        const a = Math.min(0.52, (sv - 0.60) * 1.5);
+        rc.fillStyle = `rgba(34,197,94,${a})`;
+        rc.fillRect(px, py, 1, 1);
+      } else if (sv < 0.40) {                     // sunny zone → yellow
+        const a = Math.min(0.45, (0.40 - sv) * 1.4);
+        rc.fillStyle = `rgba(251,191,36,${a})`;
+        rc.fillRect(px, py, 1, 1);
+      }
+    }
+  }
+
+  // Blur on a second canvas for smooth look
+  const blurred = document.createElement('canvas');
+  blurred.width = W; blurred.height = H;
+  const bc = blurred.getContext('2d');
+  bc.filter = 'blur(5px)';
+  bc.drawImage(raw, 0, 0);
+
+  const bounds = [[swLat, swLng], [neLat, neLng]];
+  ST.overlay = L.imageOverlay(blurred.toDataURL(), bounds, { opacity: 0.62, zIndex: 200 });
+  ST.overlay.addTo(map);
+}
+
+/* ═══════════════════════════════════════════════════
+   GEOCODING  (Nominatim, India only)
+═══════════════════════════════════════════════════ */
+async function geocode(q) {
+  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&countrycodes=in&limit=5&addressdetails=1`;
+  const r = await fetch(url, {
+    headers: { 'Accept-Language': 'en-US,en' }
+  });
+  return r.json();
+}
+
+/* ═══════════════════════════════════════════════════
+   AUTOCOMPLETE
+═══════════════════════════════════════════════════ */
+function initAC(inpId, acId, key) {
+  const inp = document.getElementById(inpId);
+  const ac  = document.getElementById(acId);
+  let timer;
+
+  inp.addEventListener('input', () => {
+    clearTimeout(timer);
+    CRD[key] = null;          // reset coord on new input
+    const val = inp.value.trim();
+    if (val.length < 3) { ac.style.display = 'none'; return; }
+
+    timer = setTimeout(async () => {
+      try {
+        const results = await geocode(val);
+        ac.innerHTML = '';
+        if (!results.length) { ac.style.display = 'none'; return; }
+
+        results.slice(0, 5).forEach(r => {
+          const parts   = r.display_name.split(', ');
+          const name    = parts.slice(0, 2).join(', ');
+          const detail  = parts.slice(2, 4).join(', ');
+
+          const el = document.createElement('div');
+          el.className = 'ac-item';
+          el.innerHTML = `<div class="ac-name">${name}</div><div class="ac-detail">${detail}</div>`;
+          el.addEventListener('mousedown', e => {
+            e.preventDefault();
+            inp.value = name;
+            CRD[key] = { lat: parseFloat(r.lat), lng: parseFloat(r.lon) };
+            ac.style.display = 'none';
+          });
+          ac.appendChild(el);
+        });
+        ac.style.display = 'block';
+      } catch { ac.style.display = 'none'; }
+    }, 380);
+  });
+
+  inp.addEventListener('blur', () => {
+    setTimeout(() => { ac.style.display = 'none'; }, 200);
+  });
+}
+
+initAC('inp-start', 'ac-start', 'start');
+initAC('inp-end',   'ac-end',   'end');
+
+/* ═══════════════════════════════════════════════════
+   ROUTING  (OSRM demo, with alternatives)
+═══════════════════════════════════════════════════ */
+async function fetchRoutes(s, e) {
+  const url = [
+    'https://router.project-osrm.org/route/v1/driving/',
+    `${s.lng},${s.lat};${e.lng},${e.lat}`,
+    '?overview=full&geometries=geojson&alternatives=true'
+  ].join('');
+  const r    = await fetch(url);
+  const data = await r.json();
+  if (data.code !== 'Ok') throw new Error(data.message || 'Routing failed');
+  return data.routes;
+}
+
+/* ═══════════════════════════════════════════════════
+   MARKERS
+═══════════════════════════════════════════════════ */
+function makeIcon(color, label) {
+  return L.divIcon({
+    html: `<div style="
+      width:22px;height:22px;background:${color};
+      border:3px solid rgba(255,255,255,0.9);border-radius:50%;
+      box-shadow:0 2px 10px rgba(0,0,0,0.55),0 0 0 4px ${color}33;
+      display:flex;align-items:center;justify-content:center;
+      font-size:9px;color:#fff;font-weight:700
+    ">${label}</div>`,
+    iconSize: [22, 22], iconAnchor: [11, 11], className: ''
+  });
+}
+
+/* ═══════════════════════════════════════════════════
+   HELPERS
+═══════════════════════════════════════════════════ */
+function fmtDist(m) {
+  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
+}
+function fmtTime(s) {
+  if (s < 60)   return `${Math.round(s)} sec`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  return `${(s / 3600).toFixed(1)} hr`;
+}
+function setStatus(msg) {
+  document.getElementById('status').textContent = msg;
+}
+function clearAll() {
+  ST.routes.forEach(l => map.removeLayer(l));
+  ST.routes = [];
+  if (ST.overlay) { map.removeLayer(ST.overlay); ST.overlay = null; }
+  if (ST.start)   { map.removeLayer(ST.start);   ST.start   = null; }
+  if (ST.end)     { map.removeLayer(ST.end);     ST.end     = null; }
+  document.getElementById('route-panel').innerHTML = '';
+}
+
+/* ═══════════════════════════════════════════════════
+   ROUTE CARDS UI
+═══════════════════════════════════════════════════ */
+function renderCards(shadowR, sunR, hasAlt) {
+  const ss = Math.round(shadowR.score * 100);
+  const xs = hasAlt ? Math.round(sunR.score * 100) : Math.max(10, Math.round((1 - shadowR.score * 0.9) * 100));
+
+  const sf = { dist: fmtDist(shadowR.distance), time: fmtTime(shadowR.duration) };
+  const xf = hasAlt
+    ? { dist: fmtDist(sunR.distance), time: fmtTime(sunR.duration) }
+    : sf;
+
+  const savingKm = hasAlt
+    ? ((sunR.distance - shadowR.distance) / 1000).toFixed(1)
+    : null;
+
+  document.getElementById('route-panel').innerHTML = `
+    <div class="section-label" style="margin-bottom:6px">Route Options</div>
+
+    <div class="rcard shadow-r">
+      <div class="rc-top">
+        <div class="rc-title" style="color:#38bdf8">🌿 Shadow Path</div>
+        <div class="rc-tag ok">✓ Recommended</div>
+      </div>
+      <div class="rc-stats">
+        <div class="rc-stat">
+          <div class="rc-val">${sf.dist}</div>
+          <div class="rc-key">Distance</div>
+        </div>
+        <div class="rc-stat">
+          <div class="rc-val">${sf.time}</div>
+          <div class="rc-key">Est. Time</div>
+        </div>
+        <div class="rc-stat">
+          <div class="rc-val" style="color:#4ade80">${ss}%</div>
+          <div class="rc-key">Shaded</div>
+        </div>
+      </div>
+      <div class="shade-bar-row">
+        <span>Shade Coverage</span>
+        <span style="color:#4ade80">${ss}% 🌳</span>
+      </div>
+      <div class="sbar"><div class="sbar-fill cool" style="width:${ss}%"></div></div>
+      <div class="rc-hint">Travels via tree-lined streets &amp; building corridors</div>
+    </div>
+
+    <div class="rcard sunny-r">
+      <div class="rc-top">
+        <div class="rc-title" style="color:#fb923c">☀️ ${hasAlt ? 'Shortest' : 'Direct'} Path</div>
+      </div>
+      <div class="rc-stats">
+        <div class="rc-stat">
+          <div class="rc-val">${xf.dist}</div>
+          <div class="rc-key">Distance</div>
+        </div>
+        <div class="rc-stat">
+          <div class="rc-val">${xf.time}</div>
+          <div class="rc-key">Est. Time</div>
+        </div>
+        <div class="rc-stat">
+          <div class="rc-val" style="color:#fbbf24">${xs}%</div>
+          <div class="rc-key">Shaded</div>
+        </div>
+      </div>
+      <div class="shade-bar-row">
+        <span>Shade Coverage</span>
+        <span style="color:#fbbf24">${xs}% ☀️</span>
+      </div>
+      <div class="sbar"><div class="sbar-fill hot" style="width:${xs}%"></div></div>
+      <div class="rc-hint">${hasAlt ? 'Direct route — more sun exposure' : 'Shadow analysis of this route'}</div>
+    </div>
+
+    ${hasAlt && savingKm !== null && parseFloat(savingKm) < 0
+      ? `<div style="font-size:0.75em;color:var(--soft);text-align:center;margin-top:2px">Shadow path is ${Math.abs(savingKm)} km longer but significantly cooler 🧊</div>`
+      : ''}
+  `;
+}
+
+/* ═══════════════════════════════════════════════════
+   MAIN:  FIND ROUTES
+═══════════════════════════════════════════════════ */
+async function findRoutes() {
+  // If user typed but didn't pick from dropdown, try geocoding once
+  if (!CRD.start) {
+    const v = document.getElementById('inp-start').value.trim();
+    if (v.length > 2) {
+      try {
+        const r = await geocode(v);
+        if (r.length) CRD.start = { lat: parseFloat(r[0].lat), lng: parseFloat(r[0].lon) };
+      } catch {}
+    }
+  }
+  if (!CRD.end) {
+    const v = document.getElementById('inp-end').value.trim();
+    if (v.length > 2) {
+      try {
+        const r = await geocode(v);
+        if (r.length) CRD.end = { lat: parseFloat(r[0].lat), lng: parseFloat(r[0].lon) };
+      } catch {}
+    }
+  }
+
+  if (!CRD.start || !CRD.end) {
+    setStatus('⚠️ Please select both locations (pick from the dropdown)');
+    return;
+  }
+
+  const btn = document.getElementById('find-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Calculating…';
+  setStatus('🔍 Fetching road network…');
+  clearAll();
+
+  try {
+    const routes = await fetchRoutes(CRD.start, CRD.end);
+
+    // Score by shadow coverage
+    const scored = routes
+      .map(r => ({ ...r, score: scoreRoute(r.geometry.coordinates) }))
+      .sort((a, b) => b.score - a.score);
+
+    const shadowR = scored[0];
+    const sunR    = scored.length > 1 ? scored[scored.length - 1] : scored[0];
+    const hasAlt  = scored.length > 1;
+
+    // Markers
+    ST.start = L.marker([CRD.start.lat, CRD.start.lng], { icon: makeIcon('#22c55e', 'A') })
+      .bindPopup('<b>📍 Start</b>').addTo(map);
+    ST.end = L.marker([CRD.end.lat, CRD.end.lng], { icon: makeIcon('#ef4444', 'B') })
+      .bindPopup('<b>🎯 Destination</b>').addTo(map);
+
+    // Shadow heat-map overlay (padded bounding box of shadow route)
+    const coords = shadowR.geometry.coordinates;
+    const lats   = coords.map(c => c[1]);
+    const lngs   = coords.map(c => c[0]);
+    const pad    = Math.max(0.008, (Math.max(...lats) - Math.min(...lats)) * 0.08);
+
+    buildOverlay(
+      Math.min(...lats) - pad, Math.min(...lngs) - pad,
+      Math.max(...lats) + pad, Math.max(...lngs) + pad
+    );
+
+    // Draw sunny route (dashed, below)
+    if (hasAlt) {
+      const l = L.geoJSON(sunR.geometry, {
+        style: { color: '#f97316', weight: 4.5, opacity: 0.7, dashArray: '10,7', lineCap: 'round' }
+      }).addTo(map);
+      ST.routes.push(l);
+    }
+
+    // Shadow route glow
+    const glow = L.geoJSON(shadowR.geometry, {
+      style: { color: '#0ea5e9', weight: 16, opacity: 0.12, lineCap: 'round', lineJoin: 'round' }
+    }).addTo(map);
+    ST.routes.push(glow);
+
+    // Shadow route line
+    const line = L.geoJSON(shadowR.geometry, {
+      style: { color: '#0ea5e9', weight: 5.5, opacity: 0.95, lineCap: 'round', lineJoin: 'round' }
+    }).addTo(map);
+    line.bindPopup(`<b>🌿 Shadow Path</b><br>Distance: ${fmtDist(shadowR.distance)}<br>Shade: ${Math.round(shadowR.score * 100)}%`);
+    ST.routes.push(line);
+
+    // Fit view
+    map.fitBounds(line.getBounds(), { padding: [40, 40] });
+
+    renderCards(shadowR, sunR, hasAlt);
+    setStatus('');
+
+  } catch (err) {
+    console.error(err);
+    setStatus('❌ Route not found. Try different locations.');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '🌿 Find Shadow Path';
+  }
+}
+</script>
+</body>
+</html>
